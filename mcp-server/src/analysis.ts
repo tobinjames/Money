@@ -86,8 +86,8 @@ export function txView(t: Transaction, accounts: Account[], ownerName: (uid: str
 export interface CategoryTotal { category: string; spent: number; transactions: number; share: number }
 
 /**
- * Net spending (refunds subtracted) per category in [from, to). Like the app, this includes the
- * "Reconciliation Adjustment" category: money that left an account without an entry for it.
+ * Net spending (refunds subtracted) per category in [from, to). Like the app, this leaves out
+ * "Reconciliation Adjustment" entries: corrections to match a statement, not spending.
  */
 export function spendingByCategory(txs: Transaction[], accounts: Account[], from: number, to: number, opts: { paidByUid?: string } = {}): { total: number; categories: CategoryTotal[] } {
   const isExp = isExpenseCategoryFn(accounts);
@@ -115,7 +115,8 @@ export function monthlySummary(txs: Transaction[], accounts: Account[], members:
   const name = ownerNameFn(members);
   const byId = new Map(accounts.map((a) => [a.accountId, a]));
   const inMonth = filterTransactions(txs, { from: start, to: end, onlyConfirmed: true }, accounts);
-  const adjustment = lineTotal(inMonth.filter((t) => t.category.trim().toLowerCase() === RECONCILIATION_CATEGORY.toLowerCase()), (t) => spendOf(t, isExp));
+  // Net correction booked by reconciling (positive: the statement had more spending than the app).
+  const adjustment = lineTotal(inMonth.filter((t) => t.category.trim().toLowerCase() === RECONCILIATION_CATEGORY.toLowerCase()), (t) => (t.type === "EXPENSE" ? t.amount : t.type === "INCOME" ? -t.amount : 0));
   const waiting = filterTransactions(txs, { from: start, to: end }, accounts).filter((t) => t.status === "PENDING_REVIEW");
   const income = inMonth.reduce((s, t) => s + incomeOf(t, isExp), 0);
   const spent = inMonth.reduce((s, t) => s + spendOf(t, isExp), 0);
@@ -142,7 +143,7 @@ export function monthlySummary(txs: Transaction[], accounts: Account[], members:
     topCategories: cur.categories.slice(0, 8),
     spentByWhoPaid: [...byPayer].map(([who, v]) => ({ who, spent: round2(v) })).sort((a, b) => b.spent - a.spent),
     biggestExpenses: biggest,
-    spentIncludesReconciliationAdjustments: round2(adjustment),
+    reconciliationCorrectionsNotCounted: round2(adjustment),
     notCountedAwaitingReview: { count: waiting.length, amount: round2(lineTotal(waiting, (t) => t.amount)) },
   };
 }

@@ -27,14 +27,14 @@ test("account kinds, including older loans without a group", () => {
   assert.equal(kindOf(acc("f", { customMainCategory: "Fixed Deposits" })), "FIXED_DEPOSIT");
 });
 
-test("balances: assets, card dues and loans; ignored and suspected duplicates left out", () => {
+test("balances: assets, card dues and loans; ignored left out, suspected duplicates counted", () => {
   const txs = [
     spend(100, "bank", NOW), spend(50, "cc", NOW), pay(30, "bank", "cc", NOW), pay(200, "bank", "loan", NOW, { isLoanEmi: true }),
     spend(999, "bank", NOW, "Food", { isIgnored: true }),
     spend(10, "bank", NOW, "Food", { status: "PENDING_REVIEW" }),
     spend(999, "bank", NOW, "Food", { status: "PENDING_REVIEW", isProbablyDuplicate: true }),
   ];
-  assert.equal(balance(acc("bank", { openingBalance: 1000 }), txs), 660);
+  assert.equal(balance(acc("bank", { openingBalance: 1000 }), txs), -339);
   assert.equal(balance(card("cc"), txs), 20);
   assert.equal(balance(card("loan", { openingBalance: 5000, monthlyEmi: 200 }), txs), -4800);
 });
@@ -118,12 +118,13 @@ test("spending nets refunds and leaves out transfers, investment changes and unr
     spend(30, "bank", NOW, "Reconciliation Adjustment"), spend(300, "bank", at(2026, 10, 5)),
   ];
   const r = spendingByCategory(txs, accounts, at(2026, 11, 1, 0), at(2026, 12, 1, 0));
-  assert.equal(r.total, 630);
-  assert.deepEqual(r.categories.map((c) => [c.category, c.spent]), [["Food", 400], ["Fuel", 200], ["Reconciliation Adjustment", 30]]);
+  assert.equal(r.total, 600);
+  assert.deepEqual(r.categories.map((c) => [c.category, c.spent]), [["Food", 400], ["Fuel", 200]]);
   assert.equal(spendingByCategory(txs, accounts, at(2026, 11, 1, 0), at(2026, 12, 1, 0), { paidByUid: "SHARED" }).total, 200);
   const m = monthlySummary(txs, accounts, [{ uid: "me", firstName: "Asha", email: "" }], NOW);
-  assert.deepEqual([m.month, m.income, m.spent, m.saved, m.previousMonthSpent], ["2026-11", 5_000, 630, 4_370, 300]);
-  assert.deepEqual(m.spentByWhoPaid, [{ who: "Asha", spent: 430 }, { who: "Joint", spent: 200 }]);
+  assert.deepEqual([m.month, m.income, m.spent, m.saved, m.previousMonthSpent], ["2026-11", 5_000, 600, 4_400, 300]);
+  assert.deepEqual(m.spentByWhoPaid, [{ who: "Asha", spent: 400 }, { who: "Joint", spent: 200 }]);
+  assert.equal(m.reconciliationCorrectionsNotCounted, 30);
   assert.deepEqual(m.notCountedAwaitingReview, { count: 1, amount: 70 });
 });
 

@@ -7,9 +7,9 @@ export const INVESTMENT_CHANGE_CATEGORY = "Investment Gain/Loss";
 
 const lc = (s: string) => s.toLowerCase();
 
-/** Moves a balance: not ignored, and either confirmed or at least not a suspected duplicate. */
+/** Moves a balance: everything except ignored entries (suspected duplicates count, as in the app). */
 export function countsInBalance(t: Transaction): boolean {
-  return !t.isIgnored && (t.status === "CONFIRMED" || !t.isProbablyDuplicate);
+  return !t.isIgnored;
 }
 
 /** Confirmed and not ignored: what spending, income and budgets are worked out from. */
@@ -17,8 +17,10 @@ export function isCounted(t: Transaction): boolean {
   return !t.isIgnored && t.status === "CONFIRMED";
 }
 
+/** Investment value changes and reconcile corrections are neither spending nor income. */
 export function isNonSpending(category: string): boolean {
-  return lc(category.trim()) === lc(INVESTMENT_CHANGE_CATEGORY);
+  const c = lc(category.trim());
+  return c === lc(INVESTMENT_CHANGE_CATEGORY) || c === lc(RECONCILIATION_CATEGORY);
 }
 
 export type IsExpenseCategory = (category: string) => boolean;
