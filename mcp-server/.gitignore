@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*
+# Firebase service account keys: NEVER commit these. They give full access to the household's data.
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+secrets/
+keys/
