@@ -62,6 +62,11 @@ class ExpenseViewModel : ViewModel() {
         }
     }
 
+    init {
+        // A save the server refused after the screen showed it as done.
+        viewModelScope.launch { FirebaseService.writeFailures.collect { _toastEvent.emit(it) } }
+    }
+
     private val _isSmsAutoSyncEnabled = MutableStateFlow(true)
     val isSmsAutoSyncEnabled = _isSmsAutoSyncEnabled.asStateFlow()
 
@@ -567,35 +572,19 @@ class ExpenseViewModel : ViewModel() {
     fun reconcileAccount(accountId: String, closingDate: Long, statementBalance: Double, exactTime: Boolean = false) {
         viewModelScope.launch {
             val oldAcc = accounts.value.find { it.id == accountId } ?: return@launch
-            var adjustmentId = ""
             try {
-                // 1. Settle what is still waiting for review up to the closing date, before the
-                // period locks: they all count in the balance already, so they are confirmed as
-                // they are (any difference from the statement goes into the adjustment).
-                pendingBefore(accountId, closingDate, exactTime).forEach { tx ->
-                    FirebaseService.updateTransaction(tx.copy(status = TransactionStatus.CONFIRMED, isProbablyDuplicate = false))
-                }
-                // 2. Balances come from the ledger, so a difference from the statement is booked
-                // as an adjustment entry on the closing date.
-                adjustmentId = LedgerRules.reconciliationAdjustment(oldAcc, transactions.value, closingDate, statementBalance, exactTime)
-                    ?.also { FirebaseService.addTransaction(it) }?.transactionId.orEmpty()
+                // One atomic write: the items confirmed out of review (they all count in the
+                // balance already), the adjustment that brings the ledger to the statement, and
+                // the lock. Either all of it is saved or none is.
+                val settled = pendingBefore(accountId, closingDate, exactTime)
+                    .map { it.copy(status = TransactionStatus.CONFIRMED, isProbablyDuplicate = false) }
+                val adjustment = LedgerRules.reconciliationAdjustment(oldAcc, transactions.value, closingDate, statementBalance, exactTime)
+                val confirmed = FirebaseService.reconcileAtomically(accountId, settled, adjustment, closingDate, statementBalance)
+                if (!confirmed) triggerToast("Saved on this phone; it will finish when you are online.")
             } catch (e: Exception) {
                 Log.e(TAG, "Could not reconcile: ${e.message}", e)
                 triggerToast("Could not reconcile: ${e.message}")
-                return@launch
             }
-            // 3. Lock the period.
-            // Saved onto the latest copy, so a bank SMS balance that came in meanwhile is kept.
-            val latest = accounts.value.find { it.id == accountId } ?: oldAcc
-            FirebaseService.updateAccount(
-                latest.copy(
-                    lastReconciledDate = closingDate,
-                    reconciledBalance = statementBalance,
-                    reconcileAdjustmentId = adjustmentId,
-                    previousReconciledDate = oldAcc.lastReconciledDate,
-                    previousReconciledBalance = oldAcc.reconciledBalance
-                )
-            )
         }
     }
 
@@ -608,22 +597,12 @@ class ExpenseViewModel : ViewModel() {
             val acc = accounts.value.find { it.id == accountId } ?: return@launch
             if (acc.lastReconciledDate == null) return@launch
             try {
-                if (acc.reconcileAdjustmentId.isNotBlank()) FirebaseService.deleteTransaction(acc.reconcileAdjustmentId)
+                FirebaseService.undoReconcileAtomically(accountId)
+                triggerToast("Reconcile undone for ${acc.name}")
             } catch (e: Exception) {
                 Log.e(TAG, "Could not undo the reconcile: ${e.message}", e)
                 triggerToast("Could not undo the reconcile: ${e.message}")
-                return@launch
             }
-            FirebaseService.updateAccount(
-                acc.copy(
-                    lastReconciledDate = acc.previousReconciledDate,
-                    reconciledBalance = acc.previousReconciledBalance,
-                    reconcileAdjustmentId = "",
-                    previousReconciledDate = null,
-                    previousReconciledBalance = null
-                )
-            )
-            triggerToast("Reconcile undone for ${acc.name}")
         }
     }
 
