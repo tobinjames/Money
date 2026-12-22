@@ -266,7 +266,7 @@ fun ReconcileSheet(
                     Text(
                         "${waiting.size} SMS ${if (one) "item" else "items"} up to then ${if (one) "is" else "are"} still waiting for review. " +
                             "Reconciling confirms ${if (one) "it" else "them"} with the suggested category" +
-                            (if (duplicates > 0) ", and sets aside $duplicates suspected duplicate${if (duplicates == 1) "" else "s"}" else "") +
+                            (if (duplicates > 0) ". $duplicates ${if (duplicates == 1) "is" else "are"} flagged as a possible duplicate and already counted; delete ${if (duplicates == 1) "it" else "any that are"} not on your statement first" else "") +
                             ". Review first if you want to change anything.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary

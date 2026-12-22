@@ -570,12 +570,10 @@ class ExpenseViewModel : ViewModel() {
             var adjustmentId = ""
             try {
                 // 1. Settle what is still waiting for review up to the closing date, before the
-                // period locks: items already counted in the balance are confirmed as they are,
-                // suspected duplicates (not counted) are set aside.
+                // period locks: they all count in the balance already, so they are confirmed as
+                // they are (any difference from the statement goes into the adjustment).
                 pendingBefore(accountId, closingDate, exactTime).forEach { tx ->
-                    FirebaseService.updateTransaction(
-                        if (tx.isProbablyDuplicate) tx.copy(isIgnored = true) else tx.copy(status = TransactionStatus.CONFIRMED)
-                    )
+                    FirebaseService.updateTransaction(tx.copy(status = TransactionStatus.CONFIRMED, isProbablyDuplicate = false))
                 }
                 // 2. Balances come from the ledger, so a difference from the statement is booked
                 // as an adjustment entry on the closing date.
