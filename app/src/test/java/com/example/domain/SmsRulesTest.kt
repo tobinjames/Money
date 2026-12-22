@@ -79,4 +79,12 @@ class SmsRulesTest {
         assertNotEquals(SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 0), SmsRules.transactionIdFor("AX-HDFCBK", body, noon + 3 * 24 * 3_600_000L, 0))
         assertNotEquals(SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 0), SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 1))
     }
+
+    @Test
+    fun theSameTextOnAnotherDayIsANewMessage() {
+        val body = "Rs 100 debited from a/c XX1234 to VPA tea@upi"
+        val day = 1_766_400_000_000L
+        assertEquals(SmsRules.logKey("AX-HDFCBK", body, day), SmsRules.logKey("ax-hdfcbk", body, day + 60_000))
+        assertNotEquals(SmsRules.logKey("AX-HDFCBK", body, day), SmsRules.logKey("AX-HDFCBK", body, day + 2 * 24 * 3_600_000L))
+    }
 }

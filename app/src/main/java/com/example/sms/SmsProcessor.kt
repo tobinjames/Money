@@ -85,10 +85,12 @@ object SmsProcessor {
                 GeminiStatus.recordOk(app)
                 val made = FirebaseService.getTransactions().first().filter { it.transactionId in item.transactionIds }
                 val untouched = made.size == item.transactionIds.size && made.all { it.status == TransactionStatus.PENDING_REVIEW }
-                if (untouched) {
+                // Only replace what was saved when Gemini's reading gives something to save instead.
+                val readable = (outcome.parsed?.amount ?: 0.0) > 0.0
+                if (untouched && readable) {
                     try {
                         made.forEach { FirebaseService.deleteTransaction(it.transactionId) }
-                        SmsLog.forget(app, item.sender, item.body)
+                        SmsLog.forget(app, item.sender, item.body, item.timestamp)
                         process(app, item.sender, item.body, item.timestamp, outcome, item.transactionIds.toSet())
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not re-read one SMS: ${e.message}")
@@ -119,7 +121,7 @@ object SmsProcessor {
         if (!preFilterSms(sender, body, whitelisted, privacyKeywords)) return true
         val accounts = FirebaseService.getAccounts().first()
         noteBankBalance(body, timestamp, accounts)
-        if (SmsLog.isHandled(context, sender, body)) return true
+        if (SmsLog.isHandled(context, sender, body, timestamp)) return true
 
         // On a second read, what the first read made is being replaced: don't match against it.
         val history = FirebaseService.getTransactions().first().filterNot { it.transactionId in replacing }
@@ -138,14 +140,14 @@ object SmsProcessor {
         }
         fun done(): Boolean {
             if (geminiMissed) GeminiStatus.addMissed(context, GeminiStatus.Missed(sender, body, timestamp, savedIds.toList()))
-            SmsLog.markHandled(context, sender, body)
+            SmsLog.markHandled(context, sender, body, timestamp)
             // The catch-up marker is not moved here: a later message handled first would move it
             // past an earlier one that is still waiting. The inbox scan moves it, in order.
             return true
         }
 
         // Already saved (this phone's log was lost, or the partner's phone saw the same SMS).
-        if (history.any { SmsRules.sameSms(it.originalSmsText, body) }) return done()
+        if (history.any { SmsRules.sameSms(it.originalSmsText, body) && Math.abs(it.timestamp - timestamp) <= SmsRules.SAME_SMS_WINDOW_MS }) return done()
 
         val outcome = alreadyRead ?: GeminiSmsParser.parseDetailed(body, merchantRules, categories, accounts)
         if (outcome.geminiOk) GeminiStatus.recordOk(context) else GeminiStatus.recordFailure(context, outcome.error)

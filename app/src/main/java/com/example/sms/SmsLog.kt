@@ -29,12 +29,12 @@ object SmsLog {
     }
 
     @Synchronized
-    fun isHandled(context: Context, sender: String, body: String): Boolean =
-        SmsRules.fingerprint(sender, body) in load(context)
+    fun isHandled(context: Context, sender: String, body: String, timestamp: Long): Boolean =
+        SmsRules.logKey(sender, body, timestamp) in load(context)
 
     @Synchronized
-    fun markHandled(context: Context, sender: String, body: String) {
-        val key = SmsRules.fingerprint(sender, body)
+    fun markHandled(context: Context, sender: String, body: String, timestamp: Long) {
+        val key = SmsRules.logKey(sender, body, timestamp)
         if (!load(context).add(key)) return
         try {
             File(context.filesDir, FILE).appendText(key + "\n")
@@ -45,9 +45,9 @@ object SmsLog {
 
     /** Lets a message be read again (when it is re-sent to Gemini). */
     @Synchronized
-    fun forget(context: Context, sender: String, body: String) {
+    fun forget(context: Context, sender: String, body: String, timestamp: Long) {
         val set = load(context)
-        if (!set.remove(SmsRules.fingerprint(sender, body))) return
+        if (!set.remove(SmsRules.logKey(sender, body, timestamp))) return
         try {
             File(context.filesDir, FILE).writeText(set.joinToString("") { it + "\n" })
         } catch (e: Exception) {

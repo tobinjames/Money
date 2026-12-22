@@ -81,7 +81,8 @@ data class Account(
     // The user's own group on the Net worth screen ("Emergency fund", "Retirement"); "" for none.
     val netWorthGroup: String = "",
     
-    // computed balance
+    // Computed from the ledger on this phone, never saved (a saved copy would only go stale).
+    @get:Exclude
     val balance: Double = 0.0
 ) {
     @get:Exclude
