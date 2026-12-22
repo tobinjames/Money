@@ -130,7 +130,10 @@ data class Transaction(
     val debitAccountId: String = "",
     val creditAccountId: String = "",
     val entryType: String = "EXPENSE", // "EXPENSE", "INCOME", "TRANSFER"
-    val isIgnored: Boolean = false,
+    // Without a name of its own Firestore saved this as "ignored" but never read it back. That name
+    // is kept, so marks already saved are picked up again.
+    @get:PropertyName("ignored") @set:PropertyName("ignored")
+    var isIgnored: Boolean = false,
     
     // Legacy compatibility fields with default values
     val id: String = transactionId,
