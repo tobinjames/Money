@@ -129,6 +129,22 @@ object FirebaseService {
     private val localPrivacyKeywords = MutableStateFlow<List<PrivacyKeyword>>(emptyList())
 
     private val loadedCollections = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Collection name to how many saved documents could not be read (and so are missing from every figure). */
+    val unreadDocuments = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    private fun <T> readDocuments(name: String, docs: List<com.google.firebase.firestore.DocumentSnapshot>, type: Class<T>): List<T> {
+        var failed = 0
+        val read = docs.mapNotNull { doc ->
+            try { doc.toObject(type) } catch (e: Exception) {
+                failed++
+                Log.e(TAG, "Could not read $name/${doc.id}: ${e.message}")
+                null
+            }
+        }
+        unreadDocuments.value = unreadDocuments.value.toMutableMap().also { if (failed > 0) it[name] = failed else it.remove(name) }
+        return read
+    }
     private var listeners: List<ListenerRegistration> = emptyList()
 
     // ---------------------------------------------------------------------------------------
@@ -394,9 +410,7 @@ object FirebaseService {
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    sink.value = snapshot.documents.mapNotNull { doc ->
-                        try { doc.toObject(type) } catch (e: Exception) { null }
-                    }
+                    sink.value = readDocuments(name, snapshot.documents, type)
                     onUpdate()
                     loadedCollections.value = loadedCollections.value + name
                 }
@@ -466,9 +480,7 @@ object FirebaseService {
                 try { query.get(com.google.firebase.firestore.Source.CACHE).awaitTask() } catch (e2: Exception) { null }
             }
             if (householdId.value != hid) return@launch
-            olderTransactions.value = snapshot?.documents?.mapNotNull { doc ->
-                try { doc.toObject(Transaction::class.java) } catch (e: Exception) { null }
-            } ?: emptyList()
+            olderTransactions.value = snapshot?.documents?.let { readDocuments(OLDER_TRANSACTIONS, it, Transaction::class.java) } ?: emptyList()
             remergeTransactions()
             loadedCollections.value = loadedCollections.value + OLDER_TRANSACTIONS
         }

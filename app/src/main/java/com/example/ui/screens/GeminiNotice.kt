@@ -116,3 +116,31 @@ fun GeminiBanner() {
         }
     }
 }
+
+/** A notice when saved entries could not be read: every figure on screen is missing them. */
+@Composable
+fun UnreadDataBanner() {
+    val unread by com.example.data.FirebaseService.unreadDocuments.collectAsState()
+    val count = unread.values.sum()
+    if (count == 0) return
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    if (count == 1) "1 saved entry could not be read" else "$count saved entries could not be read",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    "Balances and Free to spend may be off until this is fixed. Update the app, or check the log for the entry.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    }
+}

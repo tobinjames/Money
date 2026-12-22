@@ -464,6 +464,7 @@ internal fun DashboardContent(
         }
 
         // Shown only while Gemini is not reading SMS, or some are waiting for it
+        item { UnreadDataBanner() }
         item { GeminiBanner() }
 
         // FREE TO SPEND: for the selected tab's person, until the next salary
