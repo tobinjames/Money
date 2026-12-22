@@ -135,6 +135,9 @@ object FirebaseService {
     /** Set when the server refuses a save (rules, quota, App Check): the screen already showed it as saved. */
     val writeFailures = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
 
+    /** Set while a collection's live listener is failing (so what is shown may be old); null when all is well. */
+    val syncProblem = MutableStateFlow<String?>(null)
+
     val unreadDocuments = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     private fun <T> readDocuments(name: String, docs: List<com.google.firebase.firestore.DocumentSnapshot>, type: Class<T>): List<T> {
@@ -411,9 +414,11 @@ object FirebaseService {
             query.addSnapshotListener { snapshot: QuerySnapshot?, error ->
                 if (error != null) {
                     Log.w(TAG, "$name listener error: ${error.message}")
+                    syncProblem.value = "$name: ${error.message ?: "could not sync"}"
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
+                    syncProblem.value = null
                     sink.value = readDocuments(name, snapshot.documents, type)
                     onUpdate()
                     loadedCollections.value = loadedCollections.value + name

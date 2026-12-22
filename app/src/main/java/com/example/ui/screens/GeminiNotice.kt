@@ -121,8 +121,9 @@ fun GeminiBanner() {
 @Composable
 fun UnreadDataBanner() {
     val unread by com.example.data.FirebaseService.unreadDocuments.collectAsState()
+    val problem by com.example.data.FirebaseService.syncProblem.collectAsState()
     val count = unread.values.sum()
-    if (count == 0) return
+    if (count == 0 && problem == null) return
     Card(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
@@ -132,12 +133,17 @@ fun UnreadDataBanner() {
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
-                    if (count == 1) "1 saved entry could not be read" else "$count saved entries could not be read",
+                    when {
+                        count == 0 -> "Sync is not working"
+                        count == 1 -> "1 saved entry could not be read"
+                        else -> "$count saved entries could not be read"
+                    },
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
                 Text(
-                    "Balances and Free to spend may be off until this is fixed. Update the app, or check the log for the entry.",
+                    if (count == 0) "What you see may be out of date (${problem ?: ""})."
+                    else "Balances and Free to spend may be off until this is fixed. Update the app, or check the log for the entry.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
