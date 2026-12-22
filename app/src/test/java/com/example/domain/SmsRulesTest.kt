@@ -70,4 +70,13 @@ class SmsRulesTest {
         assertFalse(SmsRules.foreignCurrencyOnly("USD 50.00 (INR 4,200.00) spent on card XX5678"))
         assertTrue(SmsRules.isUnknownVendor("Local Transaction"))
     }
+
+    @Test
+    fun theSameSmsGivesTheSameTransactionIdOnEveryPhone() {
+        val body = "Rs 500 debited from a/c XX1234 to VPA shop@upi"
+        val noon = 1_766_400_000_000L
+        assertEquals(SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 0), SmsRules.transactionIdFor("ax-hdfcbk", " $body ", noon + 60_000, 0))
+        assertNotEquals(SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 0), SmsRules.transactionIdFor("AX-HDFCBK", body, noon + 3 * 24 * 3_600_000L, 0))
+        assertNotEquals(SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 0), SmsRules.transactionIdFor("AX-HDFCBK", body, noon, 1))
+    }
 }

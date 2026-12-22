@@ -116,6 +116,15 @@ object SmsRules {
         return java.lang.Long.toHexString(h)
     }
 
+    /**
+     * A stable transaction id for the [index]th entry made from one SMS. It includes the day, so
+     * two messages with identical text on different days are different entries.
+     */
+    fun transactionIdFor(sender: String, body: String, timestamp: Long, index: Int): String {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(timestamp))
+        return "sms_${fingerprint(sender, body)}_${day}_$index"
+    }
+
     /** Whether [body] is the SMS (or one of the SMS) a saved transaction came from. */
     fun sameSms(savedText: String?, body: String): Boolean {
         if (savedText.isNullOrBlank()) return false

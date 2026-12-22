@@ -130,8 +130,11 @@ object SmsProcessor {
         val savedIds = ArrayList<String>()
         var geminiMissed = false
         suspend fun add(tx: Transaction) {
-            FirebaseService.addTransaction(tx)
-            savedIds.add(tx.transactionId)
+            // The same SMS gives the same id on every phone (a joint account texts both), so two
+            // phones saving it at once write one document instead of two.
+            val id = SmsRules.transactionIdFor(sender, body, timestamp, savedIds.size)
+            FirebaseService.addTransaction(tx.copy(transactionId = id, id = id))
+            savedIds.add(id)
         }
         fun done(): Boolean {
             if (geminiMissed) GeminiStatus.addMissed(context, GeminiStatus.Missed(sender, body, timestamp, savedIds.toList()))
