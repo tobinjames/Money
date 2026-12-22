@@ -85,10 +85,12 @@ object SmsProcessor {
                 GeminiStatus.recordOk(app)
                 val made = FirebaseService.getTransactions().first().filter { it.transactionId in item.transactionIds }
                 val untouched = made.size == item.transactionIds.size && made.all { it.status == TransactionStatus.PENDING_REVIEW }
-                if (untouched) {
+                // Only replace what was saved when Gemini's reading gives something to save instead.
+                val readable = (outcome.parsed?.amount ?: 0.0) > 0.0
+                if (untouched && readable) {
                     try {
                         made.forEach { FirebaseService.deleteTransaction(it.transactionId) }
-                        SmsLog.forget(app, item.sender, item.body)
+                        SmsLog.forget(app, item.sender, item.body, item.timestamp)
                         process(app, item.sender, item.body, item.timestamp, outcome, item.transactionIds.toSet())
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not re-read one SMS: ${e.message}")
@@ -119,7 +121,7 @@ object SmsProcessor {
         if (!preFilterSms(sender, body, whitelisted, privacyKeywords)) return true
         val accounts = FirebaseService.getAccounts().first()
         noteBankBalance(body, timestamp, accounts)
-        if (SmsLog.isHandled(context, sender, body)) return true
+        if (SmsLog.isHandled(context, sender, body, timestamp)) return true
 
         // On a second read, what the first read made is being replaced: don't match against it.
         val history = FirebaseService.getTransactions().first().filterNot { it.transactionId in replacing }
@@ -130,18 +132,22 @@ object SmsProcessor {
         val savedIds = ArrayList<String>()
         var geminiMissed = false
         suspend fun add(tx: Transaction) {
-            FirebaseService.addTransaction(tx)
-            savedIds.add(tx.transactionId)
+            // The same SMS gives the same id on every phone (a joint account texts both), so two
+            // phones saving it at once write one document instead of two.
+            val id = SmsRules.transactionIdFor(sender, body, timestamp, savedIds.size)
+            FirebaseService.addTransaction(tx.copy(transactionId = id, id = id))
+            savedIds.add(id)
         }
         fun done(): Boolean {
             if (geminiMissed) GeminiStatus.addMissed(context, GeminiStatus.Missed(sender, body, timestamp, savedIds.toList()))
-            SmsLog.markHandled(context, sender, body)
-            updateLastProcessedTimestamp(context, timestamp)
+            SmsLog.markHandled(context, sender, body, timestamp)
+            // The catch-up marker is not moved here: a later message handled first would move it
+            // past an earlier one that is still waiting. The inbox scan moves it, in order.
             return true
         }
 
         // Already saved (this phone's log was lost, or the partner's phone saw the same SMS).
-        if (history.any { SmsRules.sameSms(it.originalSmsText, body) }) return done()
+        if (history.any { SmsRules.sameSms(it.originalSmsText, body) && Math.abs(it.timestamp - timestamp) <= SmsRules.SAME_SMS_WINDOW_MS }) return done()
 
         val outcome = alreadyRead ?: GeminiSmsParser.parseDetailed(body, merchantRules, categories, accounts)
         if (outcome.geminiOk) GeminiStatus.recordOk(context) else GeminiStatus.recordFailure(context, outcome.error)
@@ -168,7 +174,7 @@ object SmsProcessor {
         // Before the account's start date: its opening balance already includes this.
         if (timestamp < targetAccount.asOfDate) return done()
         // Inside a period already reconciled: the reconciled balance already includes this.
-        if (targetAccount.lastReconciledDate?.let { timestamp < it } == true) return done()
+        if (ReconcileRules.isLocked(targetAccount, timestamp)) return done()
 
         // --- Transfers between the family's own accounts ---
         val ownAccountIds = accounts.map { it.id }.toSet()
@@ -221,7 +227,7 @@ object SmsProcessor {
         // A bill payment that names both the bank account and the card: a transfer straight away.
         if (payment != null) {
             val (bank, card) = payment
-            if (card.lastReconciledDate?.let { timestamp < it } != true) {
+            if (!ReconcileRules.isLocked(card, timestamp)) {
                 val label = "Card payment: ${bank.name} → ${card.name}"
                 add(
                     Transaction(
@@ -288,7 +294,7 @@ object SmsProcessor {
                     it.name.equals(rule.assignedCategory, ignoreCase = true)
             }
         } else null
-        if (investment != null && investment.lastReconciledDate?.let { timestamp < it } != true) {
+        if (investment != null && !ReconcileRules.isLocked(investment, timestamp)) {
             val label = "Investment: ${targetAccount.name} → ${investment.name}"
             add(
                 Transaction(
@@ -325,7 +331,7 @@ object SmsProcessor {
                 } ?: loans.singleOrNull()?.takeIf { lowerBody.contains("loan") }
             else -> null
         }
-        if (loan != null && !isCredit && loan.lastReconciledDate?.let { timestamp < it } != true) {
+        if (loan != null && !isCredit && !ReconcileRules.isLocked(loan, timestamp)) {
             val source = if (targetAccount.id != loan.id) targetAccount
                 else accounts.find { FreeToSpendRules.isLiquid(it) } ?: FirebaseService.getOrCreateFallbackAccount(isCreditCard = false)
             val (interest, principal) = LedgerRules.emiSplit(

@@ -83,7 +83,7 @@ class SmsBackfillWorker(
                 arrayOf("address", "body", "date"),
                 "date >= ?",
                 arrayOf(startDate.toString()),
-                "date DESC"
+                "date ASC"
             )
 
             if (cursor != null) {

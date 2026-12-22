@@ -61,7 +61,10 @@ object FreeToSpendRules {
 
     /** An account or reminder owner that counts for [myUid]: theirs, or joint. */
     fun countsFor(ownerUserId: String, myUid: String): Boolean =
-        ownerUserId == myUid || ownerUserId.equals(SHARED, ignoreCase = true)
+        ownerUserId == myUid || isJoint(ownerUserId)
+
+    /** Joint: marked SHARED, or with no owner saved (older accounts). The one rule every screen uses. */
+    fun isJoint(ownerUserId: String): Boolean = ownerUserId.isBlank() || ownerUserId.equals(SHARED, ignoreCase = true)
 
     /** A bank or cash account (not FDs or mutual funds, which aren't money in hand). */
     fun isLiquid(account: Account): Boolean =

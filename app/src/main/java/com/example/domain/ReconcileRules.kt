@@ -20,6 +20,22 @@ object ReconcileRules {
     /** Friday from this hour counts as the weekend. */
     const val FRIDAY_FROM_HOUR = 18
 
+    /**
+     * Whether an entry dated [date] on [account] falls in a period already reconciled (before the
+     * reconcile day; the day itself is still open). The one rule every screen, save and SMS path uses.
+     */
+    fun isLocked(account: Account?, date: Long): Boolean =
+        account != null && isReconcilable(account) && isLockedBy(account.lastReconciledDate, date)
+
+    fun isLockedBy(lastReconciled: Long?, date: Long): Boolean =
+        lastReconciled != null && date < lastReconciled && !sameDay(date, lastReconciled)
+
+    private fun sameDay(a: Long, b: Long): Boolean {
+        val x = Calendar.getInstance().apply { timeInMillis = a }
+        val y = Calendar.getInstance().apply { timeInMillis = b }
+        return x.get(Calendar.YEAR) == y.get(Calendar.YEAR) && x.get(Calendar.DAY_OF_YEAR) == y.get(Calendar.DAY_OF_YEAR)
+    }
+
     fun isReconcilable(account: Account): Boolean =
         account.accountType == "ASSET" || account.accountType == "LIABILITY"
 

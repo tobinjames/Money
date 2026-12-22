@@ -79,4 +79,15 @@ class ReconcileRulesTest {
         val past = ReconcileRules.closingTime(2026, 10, 1, now)
         assertTrue(past > time(2026, 11, 1, 23) && past < time(2026, 11, 2, 0))
     }
+
+    @Test fun `the reconcile day itself stays open, earlier days are locked`() {
+        val cal = java.util.Calendar.getInstance().apply { clear(); set(2026, 10, 10, 15, 0) }
+        val reconciled = cal.timeInMillis
+        val bank = Account(accountId = "b", accountType = "ASSET", lastReconciledDate = reconciled)
+        assertFalse(ReconcileRules.isLocked(bank, reconciled - 5 * 3_600_000L)) // same day, earlier hour
+        assertTrue(ReconcileRules.isLocked(bank, reconciled - 24 * 3_600_000L))
+        assertFalse(ReconcileRules.isLocked(bank, reconciled + 1000))
+        assertFalse(ReconcileRules.isLocked(Account(accountId = "c", accountType = "EXPENSE", lastReconciledDate = reconciled), 0L))
+        assertFalse(ReconcileRules.isLocked(null, 0L))
+    }
 }

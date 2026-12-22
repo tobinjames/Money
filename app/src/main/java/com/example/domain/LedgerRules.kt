@@ -29,18 +29,21 @@ object LedgerRules {
     const val LOAN_INTEREST_CATEGORY = "Finance: Loan Interest"
 
     /**
-     * Whether a transaction moves a balance. Confirmed ones do, and so do ones still waiting for
-     * review: their amount and account are known, only the category is unsure, and leaving them
-     * out would overstate the money in hand. Ignored ones and suspected duplicates do not.
+     * Whether a transaction moves a balance. Everything but ignored (deleted-from-view) entries
+     * does: confirmed ones, ones still waiting for review (their amount and account are known),
+     * and suspected duplicates. A repeat purchase of the same amount on the same day is common,
+     * and leaving a real one out would overstate the money in hand; a false duplicate only makes
+     * the figure cautious until it is reviewed.
      */
-    fun countsInBalance(t: Transaction): Boolean =
-        !t.isIgnored && (t.status == TransactionStatus.CONFIRMED || !t.isProbablyDuplicate)
+    fun countsInBalance(t: Transaction): Boolean = !t.isIgnored
 
     /** Confirmed and not ignored: what spending, income and budgets are worked out from. */
     fun isCounted(t: Transaction): Boolean = !t.isIgnored && t.status == TransactionStatus.CONFIRMED
 
-    /** Categories that are neither spending nor income (investment value changes). */
-    fun isNonSpending(category: String): Boolean = category.trim().equals(INVESTMENT_CHANGE_CATEGORY, ignoreCase = true)
+    /** Categories that are neither spending nor income (investment value changes, reconcile corrections). */
+    fun isNonSpending(category: String): Boolean =
+        category.trim().equals(INVESTMENT_CHANGE_CATEGORY, ignoreCase = true) ||
+            category.trim().equals(RECONCILIATION_CATEGORY, ignoreCase = true)
 
     /**
      * What a transaction adds to spending: an expense adds its amount, a refund (income recorded

@@ -52,12 +52,12 @@ class LedgerRulesTest {
             tx(TransactionType.INCOME, 50.0, "bank", "Salary"),
             // Waiting for review: the amount and account are known, so it already counts.
             tx(TransactionType.EXPENSE, 100.0, "bank", status = TransactionStatus.PENDING_REVIEW),
-            // A suspected duplicate waiting for review does not, and nor does an ignored one.
+            // A suspected duplicate counts too (a repeat purchase is real); an ignored one does not.
             tx(TransactionType.EXPENSE, 999.0, "bank", status = TransactionStatus.PENDING_REVIEW).copy(isProbablyDuplicate = true),
             tx(TransactionType.EXPENSE, 500.0, "bank").copy(isIgnored = true)
         )
-        assertEquals(650.0, LedgerRules.balance(bank, txs), 0.001)
-        assertEquals(650.0, LedgerRules.balances(listOf(bank), txs)["bank"]!!, 0.001)
+        assertEquals(1000.0 - 300 + 50 - 100 - 999, LedgerRules.balance(bank, txs), 0.001)
+        assertEquals(1000.0 - 300 + 50 - 100 - 999, LedgerRules.balances(listOf(bank), txs)["bank"]!!, 0.001)
     }
 
     @Test fun `card payment sms can be days apart`() {
@@ -183,5 +183,14 @@ class LedgerRulesTest {
         org.junit.Assert.assertEquals(380.0, all["b"]!!, 0.001)
         org.junit.Assert.assertEquals(130.0, all["c"]!!, 0.001)
         org.junit.Assert.assertEquals(-4500.0, all["l"]!!, 0.001)
+    }
+
+    @Test fun `reconcile corrections are neither spending nor income`() {
+        val fix = tx(TransactionType.EXPENSE, 3000.0, "bank", category = LedgerRules.RECONCILIATION_CATEGORY)
+        val fixIn = tx(TransactionType.INCOME, 200.0, "bank", category = LedgerRules.RECONCILIATION_CATEGORY)
+        assertEquals(0.0, LedgerRules.spendOf(fix) { true }, 0.001)
+        assertEquals(0.0, LedgerRules.incomeOf(fixIn) { false }, 0.001)
+        // They still move the balance.
+        assertEquals(1000.0 - 3000 + 200, LedgerRules.balance(bank, listOf(fix, fixIn)), 0.001)
     }
 }

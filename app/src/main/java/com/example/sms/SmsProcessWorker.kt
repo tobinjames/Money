@@ -37,8 +37,11 @@ class SmsProcessWorker(
         }
 
         return try {
-            SmsProcessor.processSms(applicationContext, sender, body, timestamp)
-            Result.success()
+            // False means the message could not be looked at yet (data not loaded): try again,
+            // and if every attempt fails the inbox catch-up still finds it, because the catch-up
+            // marker only moves past messages that were handled.
+            if (SmsProcessor.processSms(applicationContext, sender, body, timestamp)) Result.success()
+            else if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "SMS processing failed: ${e.message}", e)
             if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()

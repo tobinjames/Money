@@ -37,7 +37,7 @@ object NetWorthRules {
     /** How much of [account] belongs to [scope]: 0, ½ (a joint account for one partner) or 1. */
     fun share(account: Account, scope: Scope, myUid: String?): Double {
         if (scope == Scope.COMBINED || myUid == null) return 1.0
-        val joint = account.ownerUserId.isBlank() || account.ownerUserId.equals(FreeToSpendRules.SHARED, true)
+        val joint = FreeToSpendRules.isJoint(account.ownerUserId)
         if (joint) return 0.5
         val mine = account.ownerUserId == myUid
         return when (scope) {

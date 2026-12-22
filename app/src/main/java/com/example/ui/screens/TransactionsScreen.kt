@@ -883,12 +883,12 @@ fun TransactionsScreen(
                             val matchingAccount = accounts.find { it.id == tx.accountId }
                             val accountLabel = matchingAccount?.name ?: "Family Ledger"
                             
-                            val isLocked = matchingAccount?.takeIf { it.accountType == "ASSET" || it.accountType == "LIABILITY" }?.lastReconciledDate?.let { tx.timestamp < it && !isSameDay(tx.timestamp, it) } ?: false
+                            val isLocked = com.example.domain.ReconcileRules.isLocked(matchingAccount, tx.timestamp)
 
                             if (tx.type == TransactionType.TRANSFER) {
                                 val targetAcc = accounts.find { it.id == tx.targetAccountId }
                                 val targetLabel = targetAcc?.name ?: "External Account"
-                                val isTargetLocked = targetAcc?.takeIf { it.accountType == "ASSET" || it.accountType == "LIABILITY" }?.lastReconciledDate?.let { tx.timestamp < it && !isSameDay(tx.timestamp, it) } ?: false
+                                val isTargetLocked = com.example.domain.ReconcileRules.isLocked(targetAcc, tx.timestamp)
                                 val isAnyLocked = isLocked || isTargetLocked
                                 TransferRowItem(
                                     tx = tx,
@@ -945,13 +945,13 @@ fun TransactionsScreen(
                                 // RECONCILIATION SAFETY CHECK (CRITICAL FORCE) ON ADD
                                 val targetAccObj = accounts.find { it.id == selectedAccountId }
                                 val lastRecDate = targetAccObj?.takeIf { it.accountType == "ASSET" || it.accountType == "LIABILITY" }?.lastReconciledDate
-                                val isLocked = lastRecDate?.let { dateMillis < it && !isSameDay(dateMillis, it) } ?: false
+                                val isLocked = com.example.domain.ReconcileRules.isLockedBy(lastRecDate, dateMillis)
                                 
                                 var isTargetLocked = false
                                 if (txType == TransactionType.TRANSFER && selectedTargetAccountId != null) {
                                     val targetAccObj2 = accounts.find { it.id == selectedTargetAccountId }
                                     val targetLastRec = targetAccObj2?.takeIf { it.accountType == "ASSET" || it.accountType == "LIABILITY" }?.lastReconciledDate
-                                    isTargetLocked = targetLastRec?.let { dateMillis < it && !isSameDay(dateMillis, it) } ?: false
+                                    isTargetLocked = com.example.domain.ReconcileRules.isLockedBy(targetLastRec, dateMillis)
                                 }
                                 
                                 if (isLocked || isTargetLocked) {
@@ -1434,16 +1434,16 @@ fun TransactionsScreen(
             val isTxLocked = remember(editAccountId, editDateMillis, editTargetAccountId, editTxType) {
                 val targetAccObj = accounts.find { it.id == editAccountId }
                 val lastRecDate = targetAccObj?.takeIf { it.accountType == "ASSET" || it.accountType == "LIABILITY" }?.lastReconciledDate
-                val isLocked = lastRecDate?.let { editDateMillis < it && !isSameDay(editDateMillis, it) } ?: false
-                val isOriginalLocked = lastRecDate?.let { editingTx.timestamp < it && !isSameDay(editingTx.timestamp, it) } ?: false
+                val isLocked = com.example.domain.ReconcileRules.isLockedBy(lastRecDate, editDateMillis)
+                val isOriginalLocked = com.example.domain.ReconcileRules.isLockedBy(lastRecDate, editingTx.timestamp)
                 
                 var isTargetLocked = false
                 var isOriginalTargetLocked = false
                 if (editTxType == TransactionType.TRANSFER && editTargetAccountId != null) {
                     val targetAccObj2 = accounts.find { it.id == editTargetAccountId }
                     val targetLastRec = targetAccObj2?.takeIf { it.accountType == "ASSET" || it.accountType == "LIABILITY" }?.lastReconciledDate
-                    isTargetLocked = targetLastRec?.let { editDateMillis < it && !isSameDay(editDateMillis, it) } ?: false
-                    isOriginalTargetLocked = targetLastRec?.let { editingTx.timestamp < it && !isSameDay(editingTx.timestamp, it) } ?: false
+                    isTargetLocked = com.example.domain.ReconcileRules.isLockedBy(targetLastRec, editDateMillis)
+                    isOriginalTargetLocked = com.example.domain.ReconcileRules.isLockedBy(targetLastRec, editingTx.timestamp)
                 }
                 isLocked || isOriginalLocked || isTargetLocked || isOriginalTargetLocked
             }

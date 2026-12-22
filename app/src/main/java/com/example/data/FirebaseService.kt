@@ -89,6 +89,7 @@ object FirebaseService {
     private const val OLDER_TRANSACTIONS = "olderTransactions"
     /** Transactions from this many months back (from the 1st) are kept live; older ones are read once. */
     private const val LIVE_MONTHS = 13
+    private const val WRITE_CONFIRM_MS = 10_000L
     private val ALL_COLLECTIONS = setOf(HOUSEHOLD_DOC, OLDER_TRANSACTIONS, COL_ACCOUNTS, COL_TRANSACTIONS, COL_BUDGETS, COL_REMINDERS, COL_RESERVES, COL_SENDERS, COL_RULES, COL_KEYWORDS)
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -129,6 +130,28 @@ object FirebaseService {
     private val localPrivacyKeywords = MutableStateFlow<List<PrivacyKeyword>>(emptyList())
 
     private val loadedCollections = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Collection name to how many saved documents could not be read (and so are missing from every figure). */
+    /** Set when the server refuses a save (rules, quota, App Check): the screen already showed it as saved. */
+    val writeFailures = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Set while a collection's live listener is failing (so what is shown may be old); null when all is well. */
+    val syncProblem = MutableStateFlow<String?>(null)
+
+    val unreadDocuments = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    private fun <T> readDocuments(name: String, docs: List<com.google.firebase.firestore.DocumentSnapshot>, type: Class<T>): List<T> {
+        var failed = 0
+        val read = docs.mapNotNull { doc ->
+            try { doc.toObject(type) } catch (e: Exception) {
+                failed++
+                Log.e(TAG, "Could not read $name/${doc.id}: ${e.message}")
+                null
+            }
+        }
+        unreadDocuments.value = unreadDocuments.value.toMutableMap().also { if (failed > 0) it[name] = failed else it.remove(name) }
+        return read
+    }
     private var listeners: List<ListenerRegistration> = emptyList()
 
     // ---------------------------------------------------------------------------------------
@@ -391,12 +414,12 @@ object FirebaseService {
             query.addSnapshotListener { snapshot: QuerySnapshot?, error ->
                 if (error != null) {
                     Log.w(TAG, "$name listener error: ${error.message}")
+                    syncProblem.value = "$name: ${error.message ?: "could not sync"}"
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    sink.value = snapshot.documents.mapNotNull { doc ->
-                        try { doc.toObject(type) } catch (e: Exception) { null }
-                    }
+                    syncProblem.value = null
+                    sink.value = readDocuments(name, snapshot.documents, type)
                     onUpdate()
                     loadedCollections.value = loadedCollections.value + name
                 }
@@ -466,9 +489,7 @@ object FirebaseService {
                 try { query.get(com.google.firebase.firestore.Source.CACHE).awaitTask() } catch (e2: Exception) { null }
             }
             if (householdId.value != hid) return@launch
-            olderTransactions.value = snapshot?.documents?.mapNotNull { doc ->
-                try { doc.toObject(Transaction::class.java) } catch (e: Exception) { null }
-            } ?: emptyList()
+            olderTransactions.value = snapshot?.documents?.let { readDocuments(OLDER_TRANSACTIONS, it, Transaction::class.java) } ?: emptyList()
             remergeTransactions()
             loadedCollections.value = loadedCollections.value + OLDER_TRANSACTIONS
         }
@@ -559,12 +580,18 @@ object FirebaseService {
             return
         }
         val task = if (merge) ref.set(data, SetOptions.merge()) else ref.set(data)
-        task.addOnFailureListener { Log.e(TAG, "Write to $collection failed: ${it.message}") }
+        task.addOnFailureListener {
+            Log.e(TAG, "Write to $collection failed: ${it.message}")
+            writeFailures.tryEmit("A change to $collection was not saved: ${it.message ?: "refused by the server"}")
+        }
     }
 
     private fun remove(collection: String, id: String) {
         col(collection)?.document(id)?.delete()
-            ?.addOnFailureListener { Log.e(TAG, "Delete in $collection failed: ${it.message}") }
+            ?.addOnFailureListener {
+                Log.e(TAG, "Delete in $collection failed: ${it.message}")
+                writeFailures.tryEmit("A delete in $collection was not saved: ${it.message ?: "refused by the server"}")
+            }
     }
 
     private fun <T> upsert(flow: MutableStateFlow<List<T>>, item: T, sameId: (T) -> Boolean) {
@@ -749,10 +776,7 @@ object FirebaseService {
     private fun checkNotInClosedPeriod(tx: Transaction) {
         if (tx.status == TransactionStatus.PENDING_REVIEW) return
         listOf(tx.debitAccountId, tx.creditAccountId).forEach { id ->
-            val acc = findAccountImmediate(id) ?: return@forEach
-            if (acc.accountType != "ASSET" && acc.accountType != "LIABILITY") return@forEach
-            val lastRec = acc.lastReconciledDate ?: return@forEach
-            if (tx.date < lastRec && !isSameDay(tx.date, lastRec)) {
+            if (com.example.domain.ReconcileRules.isLocked(findAccountImmediate(id), tx.date)) {
                 throw IllegalArgumentException("Write Blocked: Transaction falls within a closed reconciliation period.")
             }
         }
@@ -788,6 +812,95 @@ object FirebaseService {
         write(COL_TRANSACTIONS, ledgerTx.transactionId, ledgerTx, merge = true)
         // Confirming a reviewed item, or changing its category or amount, can move a budget.
         scheduleBudgetCheck()
+    }
+
+    /**
+     * Reconciles an account in one atomic write: [settled] (items confirmed out of review), the
+     * [adjustment] entry if any, and the lock on the account either all happen or none do.
+     * Returns true when the server confirmed it, false when it is saved on this phone and will
+     * finish when the phone is back online. Throws when it is refused.
+     */
+    suspend fun reconcileAtomically(
+        accountId: String, settled: List<Transaction>, adjustment: Transaction?,
+        closingDate: Long, statementBalance: Double
+    ): Boolean {
+        val account = findAccountImmediate(accountId) ?: throw IllegalArgumentException("Account not found")
+        val ledgerAdjustment = adjustment?.let { LedgerRules.toLedger(it) }
+        ledgerAdjustment?.let { checkNotInClosedPeriod(it) }
+        val ledgerSettled = settled.map { LedgerRules.toLedger(it) }
+        val lock = mapOf(
+            "lastReconciledDate" to closingDate,
+            "reconciledBalance" to statementBalance,
+            "reconcileAdjustmentId" to (ledgerAdjustment?.transactionId ?: ""),
+            "previousReconciledDate" to account.lastReconciledDate,
+            "previousReconciledBalance" to account.reconciledBalance
+        )
+        val fs = firestore
+        val txCol = col(COL_TRANSACTIONS)
+        val accountCol = col(COL_ACCOUNTS)
+        if (fs == null || txCol == null || accountCol == null) throw IllegalStateException("No household open")
+
+        val batch = fs.batch()
+        (ledgerSettled + listOfNotNull(ledgerAdjustment)).forEach { batch.set(txCol.document(it.transactionId), it) }
+        batch.set(accountCol.document(accountId), lock, SetOptions.merge())
+
+        // This phone shows the result straight away.
+        (ledgerSettled + listOfNotNull(ledgerAdjustment)).forEach { tx ->
+            placeInOlder(tx)
+            upsert(localTransactions, tx) { it.transactionId == tx.transactionId }
+        }
+        upsert(localAccounts, account.copy(
+            lastReconciledDate = closingDate, reconciledBalance = statementBalance,
+            reconcileAdjustmentId = ledgerAdjustment?.transactionId ?: "",
+            previousReconciledDate = account.lastReconciledDate, previousReconciledBalance = account.reconciledBalance
+        )) { it.accountId == accountId }
+        scheduleBudgetCheck()
+        return commitConfirmed(batch)
+    }
+
+    /** Takes back the last reconcile in one atomic write: removes its adjustment and restores the previous lock. */
+    suspend fun undoReconcileAtomically(accountId: String): Boolean {
+        val account = findAccountImmediate(accountId) ?: throw IllegalArgumentException("Account not found")
+        val fs = firestore
+        val txCol = col(COL_TRANSACTIONS)
+        val accountCol = col(COL_ACCOUNTS)
+        if (fs == null || txCol == null || accountCol == null) throw IllegalStateException("No household open")
+        val batch = fs.batch()
+        if (account.reconcileAdjustmentId.isNotBlank()) {
+            batch.delete(txCol.document(account.reconcileAdjustmentId))
+            editOlder { list -> list.filter { it.transactionId != account.reconcileAdjustmentId } }
+            localTransactions.value = localTransactions.value.filter { it.transactionId != account.reconcileAdjustmentId }
+        }
+        batch.set(
+            accountCol.document(accountId),
+            mapOf(
+                "lastReconciledDate" to account.previousReconciledDate,
+                "reconciledBalance" to account.previousReconciledBalance,
+                "reconcileAdjustmentId" to "",
+                "previousReconciledDate" to null,
+                "previousReconciledBalance" to null
+            ),
+            SetOptions.merge()
+        )
+        upsert(localAccounts, account.copy(
+            lastReconciledDate = account.previousReconciledDate, reconciledBalance = account.previousReconciledBalance,
+            reconcileAdjustmentId = "", previousReconciledDate = null, previousReconciledBalance = null
+        )) { it.accountId == accountId }
+        return commitConfirmed(batch)
+    }
+
+    /** Commits a batch and waits for the server; offline, the batch stays queued and this returns false after a wait. */
+    private suspend fun commitConfirmed(batch: com.google.firebase.firestore.WriteBatch): Boolean {
+        val task = batch.commit()
+        val confirmed = withTimeoutOrNull(WRITE_CONFIRM_MS) { task.awaitTask(); true }
+        if (confirmed == null) {
+            task.addOnFailureListener {
+                Log.e(TAG, "Queued batch was refused: ${it.message}")
+                writeFailures.tryEmit("A reconcile was not saved: ${it.message ?: "refused by the server"}")
+            }
+            return false
+        }
+        return true
     }
 
     suspend fun deleteTransaction(transactionId: String) {

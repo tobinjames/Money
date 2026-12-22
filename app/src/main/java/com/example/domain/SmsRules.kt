@@ -116,6 +116,22 @@ object SmsRules {
         return java.lang.Long.toHexString(h)
     }
 
+    /** The key of the log of handled messages: the text and the day it came, so a repeat on another day is new. */
+    fun logKey(sender: String, body: String, timestamp: Long): String =
+        fingerprint(sender, body) + "@" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(timestamp))
+
+    /** An SMS text can only repeat a saved one this many days apart (a card payment's two SMS can be days apart). */
+    const val SAME_SMS_WINDOW_MS = 4L * 24 * 60 * 60 * 1000
+
+    /**
+     * A stable transaction id for the [index]th entry made from one SMS. It includes the day, so
+     * two messages with identical text on different days are different entries.
+     */
+    fun transactionIdFor(sender: String, body: String, timestamp: Long, index: Int): String {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(timestamp))
+        return "sms_${fingerprint(sender, body)}_${day}_$index"
+    }
+
     /** Whether [body] is the SMS (or one of the SMS) a saved transaction came from. */
     fun sameSms(savedText: String?, body: String): Boolean {
         if (savedText.isNullOrBlank()) return false
