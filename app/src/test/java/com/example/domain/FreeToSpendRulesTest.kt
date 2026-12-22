@@ -6,6 +6,8 @@ import com.example.data.Reserve
 import com.example.data.Transaction
 import com.example.data.TransactionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Calendar
@@ -150,5 +152,11 @@ class FreeToSpendRulesTest {
                 date = time(2026, 11, 5), timestamp = time(2026, 11, 5), isLoanEmi = true)
         )
         assertEquals(0, FreeToSpendRules.compute(me, all, listOf(payment), emptyList(), emptyList(), 0, now).emis.size)
+    }
+
+    @Test fun `an account with no owner counts as joint, as it does in net worth`() {
+        assertTrue(FreeToSpendRules.countsFor("", "me"))
+        assertTrue(FreeToSpendRules.countsFor("shared", "me"))
+        assertFalse(FreeToSpendRules.countsFor("partner", "me"))
     }
 }
