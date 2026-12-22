@@ -136,7 +136,8 @@ object SmsProcessor {
         fun done(): Boolean {
             if (geminiMissed) GeminiStatus.addMissed(context, GeminiStatus.Missed(sender, body, timestamp, savedIds.toList()))
             SmsLog.markHandled(context, sender, body)
-            updateLastProcessedTimestamp(context, timestamp)
+            // The catch-up marker is not moved here: a later message handled first would move it
+            // past an earlier one that is still waiting. The inbox scan moves it, in order.
             return true
         }
 
