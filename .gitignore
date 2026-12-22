@@ -19,3 +19,8 @@ debug.keystore
 
 # Firebase config for your own project; download from Firebase console > Project settings.
 app/google-services.json
+
+# Firebase service account keys (used by mcp-server). Never commit one: this repository is public.
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
