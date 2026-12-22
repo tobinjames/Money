@@ -172,7 +172,7 @@ object SmsProcessor {
         // Before the account's start date: its opening balance already includes this.
         if (timestamp < targetAccount.asOfDate) return done()
         // Inside a period already reconciled: the reconciled balance already includes this.
-        if (targetAccount.lastReconciledDate?.let { timestamp < it } == true) return done()
+        if (ReconcileRules.isLocked(targetAccount, timestamp)) return done()
 
         // --- Transfers between the family's own accounts ---
         val ownAccountIds = accounts.map { it.id }.toSet()
@@ -225,7 +225,7 @@ object SmsProcessor {
         // A bill payment that names both the bank account and the card: a transfer straight away.
         if (payment != null) {
             val (bank, card) = payment
-            if (card.lastReconciledDate?.let { timestamp < it } != true) {
+            if (!ReconcileRules.isLocked(card, timestamp)) {
                 val label = "Card payment: ${bank.name} → ${card.name}"
                 add(
                     Transaction(
@@ -292,7 +292,7 @@ object SmsProcessor {
                     it.name.equals(rule.assignedCategory, ignoreCase = true)
             }
         } else null
-        if (investment != null && investment.lastReconciledDate?.let { timestamp < it } != true) {
+        if (investment != null && !ReconcileRules.isLocked(investment, timestamp)) {
             val label = "Investment: ${targetAccount.name} → ${investment.name}"
             add(
                 Transaction(
@@ -329,7 +329,7 @@ object SmsProcessor {
                 } ?: loans.singleOrNull()?.takeIf { lowerBody.contains("loan") }
             else -> null
         }
-        if (loan != null && !isCredit && loan.lastReconciledDate?.let { timestamp < it } != true) {
+        if (loan != null && !isCredit && !ReconcileRules.isLocked(loan, timestamp)) {
             val source = if (targetAccount.id != loan.id) targetAccount
                 else accounts.find { FreeToSpendRules.isLiquid(it) } ?: FirebaseService.getOrCreateFallbackAccount(isCreditCard = false)
             val (interest, principal) = LedgerRules.emiSplit(

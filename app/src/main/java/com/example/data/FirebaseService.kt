@@ -771,10 +771,7 @@ object FirebaseService {
     private fun checkNotInClosedPeriod(tx: Transaction) {
         if (tx.status == TransactionStatus.PENDING_REVIEW) return
         listOf(tx.debitAccountId, tx.creditAccountId).forEach { id ->
-            val acc = findAccountImmediate(id) ?: return@forEach
-            if (acc.accountType != "ASSET" && acc.accountType != "LIABILITY") return@forEach
-            val lastRec = acc.lastReconciledDate ?: return@forEach
-            if (tx.date < lastRec && !isSameDay(tx.date, lastRec)) {
+            if (com.example.domain.ReconcileRules.isLocked(findAccountImmediate(id), tx.date)) {
                 throw IllegalArgumentException("Write Blocked: Transaction falls within a closed reconciliation period.")
             }
         }
